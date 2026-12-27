@@ -1,0 +1,15 @@
+# Lockfiles
+pnpm-lock.yaml
+
+# Dependencies
+node_modules/
+
+# Build output and caches
+dist/
+build/
+out/
+coverage/
+.turbo/
+
+# Task prompt
+PROMPT.md

@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+
+# Turborepo cache
+.turbo/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Editor files
+.idea/
+.vscode/
+*.swp
+
+# macOS files
+.DS_Store
+Thumbs.db
+
+# Local AI and editor tool state
+.freebuff/
+.kilo/
+.kilocode/
+
+# Go API (apps/api)
+/apps/api/app
+/apps/api/app.exe
+/apps/api/bootstrap/ssr/
+/apps/api/public/build/
+/apps/api/public/hot
+
+# Flutter app (apps/codymitra)
+.dart_tool/
+.pub-cache/
+.flutter-plugins-dependencies
+*.iml
+.gradle/
+local.properties
+
+# Signing keys
+key.properties
+*.jks
+*.keystore
