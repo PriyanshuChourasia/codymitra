@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:codymitra/domain/models/task.dart';
 import 'package:codymitra/ui/core/themes/app_theme.dart';
+import 'package:codymitra/ui/core/widgets/sheet_header.dart';
 
 /// Fields used by the add and edit task modal.
 class TaskDraft {
@@ -53,19 +54,19 @@ class TaskFormModal extends StatefulWidget {
     required this.title,
     required this.saveLabel,
     required this.onSave,
-    this.existingTask,
+    this.onDelete,
   });
 
   final TaskDraft initial;
   final String title;
   final String saveLabel;
   final ValueChanged<TaskDraft> onSave;
-  final Task? existingTask;
+
+  /// Shows a delete button when set.
+  final VoidCallback? onDelete;
 
   static const Key titleFieldKey = Key('task-form-title-field');
   static const Key detailsFieldKey = Key('task-form-details-field');
-  static const Key dateFieldKey = Key('task-form-date-field');
-  static const Key timeFieldKey = Key('task-form-time-field');
   static const Key saveButtonKey = Key('task-form-save-button');
 
   @override
@@ -81,7 +82,7 @@ class _TaskFormModalState extends State<TaskFormModal> {
 
   DateTime? _pickedDate;
   TimeOfDay? _pickedTime;
-  String? _dateError;
+  String? _titleError;
   String? _timeError;
 
   @override
@@ -130,7 +131,6 @@ class _TaskFormModalState extends State<TaskFormModal> {
     if (picked == null || !mounted) return;
     setState(() {
       _pickedDate = picked;
-      _dateError = null;
     });
   }
 
@@ -152,7 +152,6 @@ class _TaskFormModalState extends State<TaskFormModal> {
     setState(() {
       _pickedDate = null;
       _draft = _draft.copyWith(clearDate: true);
-      _dateError = null;
     });
   }
 
@@ -164,40 +163,46 @@ class _TaskFormModalState extends State<TaskFormModal> {
     });
   }
 
-  /// Checks the one-time reminder date and time and shows messages beside the
-  /// fields when they are not usable.
-  String? _validate() {
-    final hasDate = _pickedDate != null;
-    final hasTime = _pickedTime != null;
-    if (widget.existingTask != null &&
-        _draft.repeat == Repeat.never &&
-        hasDate &&
-        hasTime &&
-        DateTime(
-          _pickedDate!.year,
-          _pickedDate!.month,
-          _pickedDate!.day,
-          _pickedTime!.hour,
-          _pickedTime!.minute,
-        ).isBefore(DateTime.now())) {
-      return 'This time is in the past. Choose today later or a future day.';
+  /// Checks that a one-time reminder is not in the past.
+  String? _validateReminder() {
+    final date = _pickedDate;
+    final time = _pickedTime;
+    if (_draft.repeat == Repeat.daily || date == null || time == null) {
+      return null;
     }
-    return null;
+    final reminder = DateUtils.dateOnly(
+      date,
+    ).copyWith(hour: time.hour, minute: time.minute);
+    return reminder.isAfter(DateTime.now())
+        ? null
+        : 'This time is in the past. Choose a later time or day.';
+  }
+
+  /// Picks the next day a reminder can ring when the user chose only a time.
+  DateTime? _dateToSave() {
+    final time = _pickedTime;
+    if (_pickedDate != null || time == null || _draft.repeat == Repeat.daily) {
+      return _pickedDate;
+    }
+    final now = DateTime.now();
+    final passed = time.compareTo(TimeOfDay.fromDateTime(now)) <= 0;
+    return DateUtils.addDaysToDate(now, passed ? 1 : 0);
   }
 
   void _save() {
-    final error = _validate();
     setState(() {
-      _dateError = error;
-      _timeError = error;
+      _titleError = _titleController.text.trim().isEmpty
+          ? 'Enter a task name.'
+          : null;
+      _timeError = _validateReminder();
     });
-    if (error != null) return;
+    if (_titleError != null || _timeError != null) return;
 
     widget.onSave(
       _draft.copyWith(
-        title: _titleController.text,
-        details: _detailsController.text,
-        date: _pickedDate,
+        title: _titleController.text.trim(),
+        details: _detailsController.text.trim(),
+        date: _dateToSave(),
         reminderTime: _pickedTime,
       ),
     );
@@ -210,7 +215,6 @@ class _TaskFormModalState extends State<TaskFormModal> {
     final text = theme.textTheme;
     final hasTime = _pickedTime != null;
     final isDaily = _draft.repeat == Repeat.daily;
-    final isEditing = widget.existingTask != null;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -218,34 +222,14 @@ class _TaskFormModalState extends State<TaskFormModal> {
         right: AppSpacing.md,
         top: AppSpacing.sm,
         // The sheet grows with the keyboard, so the bottom padding follows it.
-        bottom: MediaQuery.viewInsetsOf(context).bottom,
+        bottom: AppSpacing.md + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: scheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(child: Text(widget.title, style: text.titleLarge)),
-                IconButton(
-                  tooltip: 'Cancel',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
+            SheetHeader(title: widget.title),
             const SizedBox(height: AppSpacing.sm),
             TextField(
               key: TaskFormModal.titleFieldKey,
@@ -255,9 +239,9 @@ class _TaskFormModalState extends State<TaskFormModal> {
               textCapitalization: TextCapitalization.sentences,
               textInputAction: TextInputAction.next,
               onChanged: (value) => _draft = _draft.copyWith(title: value),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'Task name',
-                border: OutlineInputBorder(),
+                errorText: _titleError,
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -269,10 +253,7 @@ class _TaskFormModalState extends State<TaskFormModal> {
               maxLines: 5,
               textCapitalization: TextCapitalization.sentences,
               onChanged: (value) => _draft = _draft.copyWith(details: value),
-              decoration: const InputDecoration(
-                hintText: 'Details (optional)',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(hintText: 'Details (optional)'),
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
@@ -294,7 +275,6 @@ class _TaskFormModalState extends State<TaskFormModal> {
                     final now = DateTime.now();
                     setState(() {
                       _pickedDate = DateTime(now.year, now.month, now.day);
-                      _dateError = null;
                       _draft = _draft.copyWith(date: _pickedDate);
                     });
                   },
@@ -318,36 +298,25 @@ class _TaskFormModalState extends State<TaskFormModal> {
                         tomorrow.month,
                         tomorrow.day,
                       );
-                      _dateError = null;
                       _draft = _draft.copyWith(date: _pickedDate);
                     });
                   },
                 ),
                 _ChoiceButton(
-                  label: 'Date',
-                  selected: !isDaily && _pickedDate != null,
+                  label: _pickedDate == null
+                      ? 'Pick a date'
+                      : _formatDate(_pickedDate!),
+                  selected: _pickedDate != null,
                   onTap: () => _pickDate(context),
                 ),
-                _ChoiceButton(
-                  label: _pickedDate == null
-                      ? 'No date'
-                      : _formatDate(_pickedDate!),
-                  selected: false,
-                  onTap: _clearDate,
-                  isClear: true,
-                ),
+                if (_pickedDate != null)
+                  _ChoiceButton(
+                    label: 'Clear date',
+                    selected: false,
+                    onTap: _clearDate,
+                  ),
               ],
             ),
-            if (_dateError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs),
-                child: Text(
-                  _dateError!,
-                  style: text.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
             const SizedBox(height: AppSpacing.sm),
             Text(
               'Reminder',
@@ -359,16 +328,16 @@ class _TaskFormModalState extends State<TaskFormModal> {
               runSpacing: AppSpacing.xs,
               children: [
                 _ChoiceButton(
-                  label: hasTime ? _formatTime(_pickedTime!) : 'No time',
+                  label: hasTime ? _pickedTime!.format(context) : 'Pick a time',
                   selected: hasTime,
                   onTap: () => _pickTime(context),
                 ),
-                _ChoiceButton(
-                  label: 'Clear',
-                  selected: false,
-                  onTap: _clearTime,
-                  isClear: !hasTime,
-                ),
+                if (hasTime)
+                  _ChoiceButton(
+                    label: 'Clear time',
+                    selected: false,
+                    onTap: _clearTime,
+                  ),
               ],
             ),
             if (_timeError != null)
@@ -390,39 +359,26 @@ class _TaskFormModalState extends State<TaskFormModal> {
                   repeat: value ? Repeat.daily : Repeat.never,
                 );
               }),
-              title: Text('Repeat every day'),
+              title: const Text('Repeat every day'),
               subtitle: Text(
                 'Becomes unfinished again each new day.',
                 style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Priority',
-                    style: text.labelLarge?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                SegmentedButton<Priority>(
-                  segments: const [
-                    ButtonSegment(
-                      value: Priority.normal,
-                      label: Text('Normal'),
-                    ),
-                    ButtonSegment(value: Priority.high, label: Text('High')),
-                  ],
-                  selected: {_draft.priority},
-                  onSelectionChanged: (values) {
-                    final priority = values.first;
-                    setState(
-                      () => _draft = _draft.copyWith(priority: priority),
-                    );
-                  },
-                ),
+            Text(
+              'Priority',
+              style: text.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            SegmentedButton<Priority>(
+              segments: const [
+                ButtonSegment(value: Priority.normal, label: Text('Normal')),
+                ButtonSegment(value: Priority.high, label: Text('High')),
               ],
+              selected: {_draft.priority},
+              onSelectionChanged: (values) => setState(
+                () => _draft = _draft.copyWith(priority: values.first),
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             SizedBox(
@@ -433,15 +389,11 @@ class _TaskFormModalState extends State<TaskFormModal> {
                 child: Text(widget.saveLabel),
               ),
             ),
-            if (isEditing)
-              const Padding(
-                padding: EdgeInsets.only(top: AppSpacing.xs),
-                child: Center(
-                  child: Text(
-                    'Your changes are kept when you press Save.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
+            if (widget.onDelete != null)
+              TextButton(
+                onPressed: widget.onDelete,
+                style: TextButton.styleFrom(foregroundColor: scheme.error),
+                child: const Text('Delete task'),
               ),
           ],
         ),
@@ -449,41 +401,8 @@ class _TaskFormModalState extends State<TaskFormModal> {
     );
   }
 
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final difference = today
-        .difference(DateTime(date.year, date.month, date.day))
-        .inDays;
-    if (difference == 0) return 'Today';
-    if (difference == -1) return 'Tomorrow';
-    return '${_month(date.month)} ${date.day}, ${date.year}';
-  }
-
-  String _formatTime(TimeOfDay time) {
-    final hour = time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod;
-    final minute = time.minute.toString().padLeft(2, '0');
-    final period = time.period == DayPeriod.am ? 'am' : 'pm';
-    return '$hour:$minute $period';
-  }
-
-  String _month(int month) {
-    const names = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return names[month - 1];
-  }
+  String _formatDate(DateTime date) =>
+      MaterialLocalizations.of(context).formatMediumDate(date);
 }
 
 /// A quick choice button in the date row.
@@ -492,13 +411,11 @@ class _ChoiceButton extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.isClear = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final bool isClear;
 
   @override
   Widget build(BuildContext context) {
@@ -518,7 +435,7 @@ class _ChoiceButton extends StatelessWidget {
             horizontal: AppSpacing.sm,
             vertical: 8,
           ),
-          minimumSize: const Size(48, 40),
+          minimumSize: const Size(48, 48),
         ),
         child: Text(label),
       ),
